@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+
+import argparse
+import os
+import pathlib
+from urllib import parse as url_parse
+import subprocess
+
+
+def _url_to_path(repo: url_parse.ParseResult) -> pathlib.Path:
+    cache_dir = os.environ.get(
+        "XDG_CACHE_HOME",
+        str(pathlib.Path.home() / ".cache")
+    )
+    base_dir = pathlib.Path(cache_dir) / "gitmirror"
+    rtn = base_dir / repo.netloc.replace(".", "_")
+    for chunk in repo.path.replace(".git", "").split("/"):
+        rtn = rtn / chunk
+
+    # Double check no path traversal
+    assert rtn.is_relative_to(base_dir)
+
+    return rtn
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Maintain a local cache of git repos")
+
+    parser.add_argument("repos", nargs="+", type=url_parse.urlparse, help="URLs to the repos")
+    parser.add_argument("--shallow", action="store_true", help="Shallow clone the repo")
+    parser.add_argument("--no-cd", action="store_true", help="Don't spawn a subshell in the repo, instead just print the path. Will always be true if more than one repo passed")
+    parser.add_argument("--update", action="store_true", help="Update the repos to the latest version")
+
+    args = parser.parse_args()
+    for repo in args.repos:
+        repo_path = _url_to_path(repo)
+        if repo_path.exists():
+            if args.update:
+                subprocess.run(["git", "pull"], cwd=repo_path, check=True)
+        else:
+            subprocess.run([
+                "git",
+                "clone",
+            ] + (["--depth=1"] if args.shallow else []) + [
+                url_parse.urlunparse(repo),
+                repo_path
+            ], check=True)
+
+        if args.no_cd or len(args.repos) > 1:
+            print(repo_path)
+        else:
+            subprocess.run([os.environ["SHELL"]], cwd=repo_path)
+
+
+if __name__ == "__main__":
+    main()
