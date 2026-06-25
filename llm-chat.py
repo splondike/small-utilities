@@ -487,7 +487,8 @@ def main():
     if args.model.startswith("claude-"):
         model_map = {
             "claude-haiku": "claude-haiku-4-5-20251001",
-            "claude-sonnet": "claude-sonnet-4-5-20250929"
+            "claude-sonnet": "claude-sonnet-4-6",
+            "claude-opus": "claude-sonnet-4-6"
         }
         client = AnthropicAPI(os.environ["ANTHROPIC_API_KEY"], model=model_map[args.model])
     elif args.model == "local":
