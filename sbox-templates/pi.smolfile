@@ -1,0 +1,15 @@
+net = true
+image = "dev.Dockerfile"
+env = [
+    "PI_IMAGE_PROTOCOL=kitty",
+    "PI_HARDWARE_CURSOR=1"
+]
+
+[dev]
+# ports = ["8443:443"]
+volumes = [".:/workspace", "/var/lib/docker", "/var/lib/containerd"]
+
+[[network.credentials]]
+name = "openai"
+environment_variable = "OPENAI_API_KEY"
+allowed_hosts = ["api.openai.com"]
