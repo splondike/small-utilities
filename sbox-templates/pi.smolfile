@@ -13,3 +13,8 @@ volumes = [".:/workspace", "/var/lib/docker", "/var/lib/containerd"]
 name = "openai"
 environment_variable = "OPENAI_API_KEY"
 allowed_hosts = ["api.openai.com"]
+
+[[network.credentials]]
+name = "kagi"
+environment_variable = "KAGI_API_KEY"
+allowed_hosts = ["mcp.kagi.com"]
