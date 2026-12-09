@@ -203,6 +203,43 @@ def _delete(args):
     subprocess.run([*machine, "delete", f"--name={name}", *flags], check=True)
 
 
+def _rpc(args):
+    # I chose the method here for the comms channel instead of
+    # https://www.smolmachines.com/docs/local/machine-lifecycle-cli-reference#publish-a-unix-socket
+    # The reason is this doesn't require you to specify the socket path at
+    # machine creation time. The disadvantage is we need a netcat that supports
+    # unix sockets on the guest. But that's OK because it's how the guest
+    # messages us anyway.
+    machine, name = _machine_target(args.name, Path.cwd())
+    idx = 0
+    with tempfile.TemporaryDirectory() as tmpdir:
+        while True:
+            idx += 1
+            proc = subprocess.Popen([
+                *machine,
+                "exec",
+                "-ti",
+                f"--name={name}",
+                "--",
+                "nc",
+                "-l",
+                "-U",
+                args.guest_socket
+            ], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            command = proc.stdout.readline().strip().decode()
+            proc.stdout.close()
+            fifo_path = Path(tmpdir) / f"rpc_{idx}.fifo"
+            os.mkfifo(fifo_path)
+            sys.stdout.write(str(fifo_path) + "\n")
+            sys.stdout.write(command + "\n")
+            sys.stdout.flush()
+            with open(fifo_path, "rb") as fh:
+                output = fh.read()
+                proc.stdin.write(output)
+                proc.stdin.close()
+            fifo_path.unlink()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Manage local smolmachines VMs.")
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
@@ -225,6 +262,10 @@ def main():
     delete.add_argument("--name", help="VM name (default: current directory name plus path hash).")
     delete.add_argument("--force", action="store_true", help="Skip the confirmation prompt.")
     delete.set_defaults(handler=_delete)
+    rpc = subparsers.add_parser("rpc", help="Run an RPC command.")
+    rpc.add_argument("--guest-socket", default="/run/host.sock")
+    rpc.add_argument("--name", help="VM name (default: current directory name plus path hash).")
+    rpc.set_defaults(handler=_rpc)
     args = parser.parse_args()
     try:
         args.handler(args)
