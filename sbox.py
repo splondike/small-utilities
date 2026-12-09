@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -212,6 +213,7 @@ def _rpc(args):
     # messages us anyway.
     machine, name = _machine_target(args.name, Path.cwd())
     idx = 0
+    stdout_lock = threading.Lock()
     with tempfile.TemporaryDirectory() as tmpdir:
         while True:
             idx += 1
@@ -228,16 +230,48 @@ def _rpc(args):
             ], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             command = proc.stdout.readline().strip().decode()
             proc.stdout.close()
-            fifo_path = Path(tmpdir) / f"rpc_{idx}.fifo"
+            threading.Thread(
+                target=_handle_rpc,
+                args=(args, proc, command, Path(tmpdir) / f"rpc_{idx}.fifo", stdout_lock),
+                daemon=True,
+            ).start()
+
+
+def _handle_rpc(args, proc, command, fifo_path, stdout_lock):
+    try:
+        if args.handler_script:
+            # Execute a script to handle the RPC from the server
+            try:
+                result = subprocess.run(
+                    [args.handler_script, *shlex.split(command)],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                )
+                output = result.stdout
+            except (OSError, ValueError) as error:
+                print(f"handler failed: {error}", file=sys.stderr)
+                output = b""
+            proc.stdin.write(output)
+        else:
+            # Emit RPC to stdout so we can process it using an inline while
+            # loop
             os.mkfifo(fifo_path)
-            sys.stdout.write(str(fifo_path) + "\n")
-            sys.stdout.write(command + "\n")
-            sys.stdout.flush()
-            with open(fifo_path, "rb") as fh:
-                output = fh.read()
-                proc.stdin.write(output)
-                proc.stdin.close()
-            fifo_path.unlink()
+            try:
+                with stdout_lock:
+                    sys.stdout.write(str(fifo_path) + "\n")
+                    sys.stdout.write(command + "\n")
+                    sys.stdout.flush()
+                with open(fifo_path, "rb") as fh:
+                    proc.stdin.write(fh.read())
+            finally:
+                fifo_path.unlink(missing_ok=True)
+    except OSError as error:
+        print(f"rpc failed: {error}", file=sys.stderr)
+    finally:
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        proc.wait()
 
 
 def main():
@@ -265,6 +299,10 @@ def main():
     rpc = subparsers.add_parser("rpc", help="Run an RPC command.")
     rpc.add_argument("--guest-socket", default="/run/host.sock")
     rpc.add_argument("--name", help="VM name (default: current directory name plus path hash).")
+    rpc.add_argument(
+        "handler_script", nargs="?",
+        help="Script run with the guest's command (shell-split) as arguments; its stdout is returned to the guest.",
+    )
     rpc.set_defaults(handler=_rpc)
     args = parser.parse_args()
     try:
