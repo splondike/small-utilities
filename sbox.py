@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 
 
@@ -220,7 +221,7 @@ def _rpc(args):
             proc = subprocess.Popen([
                 *machine,
                 "exec",
-                "-ti",
+                "-i",
                 f"--name={name}",
                 "--",
                 "nc",
@@ -268,9 +269,14 @@ def _handle_rpc(args, proc, command, fifo_path, stdout_lock):
         print(f"rpc failed: {error}", file=sys.stderr)
     finally:
         try:
+            proc.stdin.flush()
             proc.stdin.close()
         except OSError:
             pass
+        # Unfortunately we don't have a reliable signal right now to know when
+        # transmission is complete, so just assume it takes less than 500ms.
+        time.sleep(0.5)
+        proc.send_signal(signal.SIGINT)
         proc.wait()
 
 
