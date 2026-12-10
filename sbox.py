@@ -27,7 +27,7 @@ def _path_hash(path):
 
 def _default_name(directory):
     stem = re.sub(r"[^a-zA-Z0-9_]+", "-", directory.name).lstrip("-_")
-    return f"{stem[:119].rstrip('-') or 'root'}-{_path_hash(directory)}"
+    return f"{stem[:114].rstrip('-') or 'root'}-{_path_hash(directory)}-sbox"
 
 
 def _container_engine():
@@ -205,6 +205,14 @@ def _delete(args):
     subprocess.run([*machine, "delete", f"--name={name}", *flags], check=True)
 
 
+def _delete_all(args):
+    machine, _ = _machine_target(None, Path.cwd())
+    names = subprocess.check_output([*machine, "ls", "--quiet"], text=True).splitlines()
+    for name in names:
+        if name.endswith("-sbox"):
+            subprocess.run([*machine, "delete", f"--name={name}", "--force"], check=True)
+
+
 def _rpc(args):
     # I chose the method here for the comms channel instead of
     # https://www.smolmachines.com/docs/local/machine-lifecycle-cli-reference#publish-a-unix-socket
@@ -284,7 +292,7 @@ def main():
     parser = argparse.ArgumentParser(description="Manage local smolmachines VMs.")
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
     run = subparsers.add_parser("run", help="Run a command in a persistent VM.")
-    run.add_argument("--name", help="VM name (default: current directory name plus path hash).")
+    run.add_argument("--name", help="VM name (default: current directory name, path hash, and -sbox suffix).")
     run.add_argument(
         "--template-name", default="default",
         help="Template for new VMs and optional post-start and services scripts (default: default).",
@@ -296,15 +304,17 @@ def main():
     run.add_argument("command", nargs=argparse.REMAINDER, help="Guest command and arguments (default: sh).")
     run.set_defaults(handler=_run)
     stop = subparsers.add_parser("stop", help="Stop a VM without deleting it.")
-    stop.add_argument("--name", help="VM name (default: current directory name plus path hash).")
+    stop.add_argument("--name", help="VM name (default: current directory name, path hash, and -sbox suffix).")
     stop.set_defaults(handler=_stop)
     delete = subparsers.add_parser("delete", help="Permanently delete a VM and its data.")
-    delete.add_argument("--name", help="VM name (default: current directory name plus path hash).")
+    delete.add_argument("--name", help="VM name (default: current directory name, path hash, and -sbox suffix).")
     delete.add_argument("--force", action="store_true", help="Skip the confirmation prompt.")
     delete.set_defaults(handler=_delete)
+    delete_all = subparsers.add_parser("delete-all", help="Permanently delete all VMs with the -sbox suffix.")
+    delete_all.set_defaults(handler=_delete_all)
     rpc = subparsers.add_parser("rpc", help="Run an RPC command.")
     rpc.add_argument("--guest-socket", default="/run/host.sock")
-    rpc.add_argument("--name", help="VM name (default: current directory name plus path hash).")
+    rpc.add_argument("--name", help="VM name (default: current directory name, path hash, and -sbox suffix).")
     rpc.add_argument(
         "handler_script", nargs="?",
         help="Script run with the guest's command (shell-split) as arguments; its stdout is returned to the guest.",
